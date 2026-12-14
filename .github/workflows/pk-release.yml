@@ -1,9 +1,11 @@
 # rime.dll for Weasel with pk_grammar (plugins/pkgrammar: Project Key's sentence model as Rime's grammar, for
 # rime-pk-rerank's beam-search mode, https://tangled.org/simplykyle.tngl.sh/rime-gpt2-grammar) beside the plugins
-# librime's own releases carry (lua, octagram, predict). MSVC x64, as Weasel's. A tag *-pk* publishes a release.
+# librime's own releases carry (lua, octagram, predict). MSVC x64, as Weasel's. A tag *-pk* publishes a release; every
+# push to pk replaces the pre-release `latest`, its tag moved to that commit (as Weasel's own nightly).
 name: rime.dll with pk_grammar
 on:
   push:
+    branches: [pk]
     tags: ['*-pk*']
   workflow_dispatch:
 
@@ -95,6 +97,16 @@ jobs:
           path: |
             rime-${{ env.git_ref_name }}-Windows-msvc-x64.7z
             rime.dll
+
+      - name: Latest (pk)
+        if: github.ref == 'refs/heads/pk'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes 2>$null
+          gh release create latest rime.dll "rime-${{ env.git_ref_name }}-Windows-msvc-x64.7z" `
+            --target "${{ github.sha }}" --prerelease --title "latest (pk, ${{ env.git_ref_name }})" `
+            --notes "The pk branch's last build: librime 1.18.0 with patches/librime-grammar-batch.patch (ported) and pk_grammar, plus librime-lua, librime-octagram and librime-predict. Replaced on every push to pk. For rime-pk-rerank's beam-search mode on Weasel: https://tangled.org/simplykyle.tngl.sh/rime-gpt2-grammar"
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/')
