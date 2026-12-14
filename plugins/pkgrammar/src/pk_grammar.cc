@@ -1,8 +1,9 @@
 // pk_grammar: Project Key's sentence model as Rime's grammar, inside the beam search.
 //
 // A schema picks it with `grammar/component: pk_grammar` (patches/librime-grammar-batch.patch; pk_rerank.yaml
-// does), and turns it on with `pk_rerank/mode: beam-search`: for rescore it returns the inner grammar itself. It wraps the
-// grammar component `pk_grammar/inner` names ("grammar", octagram, by default) and scores each word as
+// does), and turns it on with `pk_rerank/mode: beam-search`: for rescore it returns the inner grammar itself. It wraps
+// the grammar component `pk_grammar/inner` names ("sj_grammar" by default, 善解's word bigram in place of octagram,
+// falling back to octagram when bigram.sjlm is absent) and scores each word as
 //
 //   inner_weight × inner grammar's score + weight × ln P(word | the text before and the line so far) + word_penalty
 //
@@ -145,7 +146,7 @@ class PkGrammar : public Grammar {
 class PkGrammarComponent : public Grammar::Component {
  public:
   Grammar* Create(Config* config) override {
-    string inner_name = "grammar", model_name = "pk/sentence.bin", mode = "beam-search";
+    string inner_name = "sj_grammar", model_name = "pk/sentence.bin", mode = "beam-search";
     Settings settings;
     bool async = true;
     if (config) {
@@ -181,9 +182,14 @@ class PkGrammarComponent : public Grammar::Component {
 }  // namespace
 }  // namespace rime
 
+namespace rime {
+Grammar::Component* NewSjGrammarComponent();  // sj_grammar.cc
+}
+
 static void rime_pkgrammar_initialize() {
   LOG(INFO) << "registering components from module 'pkgrammar'.";
   rime::Registry::instance().Register("pk_grammar", new rime::PkGrammarComponent);
+  rime::Registry::instance().Register("sj_grammar", rime::NewSjGrammarComponent());
 }
 
 static void rime_pkgrammar_finalize() {}

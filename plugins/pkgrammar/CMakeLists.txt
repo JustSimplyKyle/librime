@@ -20,7 +20,7 @@ endif()
 
 # Project Key's code needs C++20, and librime's headers do not compile as C++20: the two meet only through
 # pksentence.h's C ABI.
-add_library(rime-pkgrammar-objs OBJECT src/pk_grammar.cc)
+add_library(rime-pkgrammar-objs OBJECT src/pk_grammar.cc src/sj_grammar.cc)
 target_include_directories(rime-pkgrammar-objs PRIVATE "${PKGRAMMAR_NATIVE}")
 # Rime composes the whole input again at every key, and the beam reads about 30 lines a position: Project Key's
 # cache of 256 nodes (26 KB each) would drop the earlier positions' lines before the next key reads them again.
