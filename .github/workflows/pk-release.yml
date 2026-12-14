@@ -1,0 +1,106 @@
+# rime.dll for Weasel with pk_grammar (plugins/pkgrammar: Project Key's sentence model as Rime's grammar, for
+# rime-pk-rerank's beam-search mode, https://tangled.org/simplykyle.tngl.sh/rime-gpt2-grammar) beside the plugins
+# librime's own releases carry (lua, octagram, predict). MSVC x64, as Weasel's. A tag *-pk* publishes a release.
+name: rime.dll with pk_grammar
+on:
+  push:
+    tags: ['*-pk*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      BOOST_ROOT: ${{ github.workspace }}\deps\boost
+      UPSTREAM_PLUGINS: hchunhui/librime-lua lotem/librime-octagram rime/librime-predict
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Configure MSVC toolchain
+        uses: TheMrMilchmann/setup-msvc-dev@v4
+        with:
+          arch: x64
+
+      - name: Configure Ninja
+        run: pip install ninja
+
+      - name: Create env.bat
+        shell: pwsh
+        run: |
+          @"
+            set RIME_ROOT=%CD%
+            set CXX=cl
+            set CC=cl
+            set CMAKE_GENERATOR=Ninja
+          "@ | Set-Content -Path .\env.bat
+
+      - name: Configure build environment
+        run: |
+          $git_ref_name = git describe --always --tags
+          echo "git_ref_name=$git_ref_name" >> $env:GITHUB_ENV
+          git submodule > submodule-status
+
+      - name: Install boost
+        run: .\install-boost.bat
+
+      - name: Cache dependencies
+        id: cache-deps
+        uses: actions/cache@v6
+        with:
+          path: |
+            bin
+            include
+            lib
+            share
+          key: ${{ runner.os }}-msvc-x64-${{ hashFiles('submodule-status') }}
+
+      - name: Build dependencies
+        if: steps.cache-deps.outputs.cache-hit != 'true'
+        run: .\build.bat deps
+
+      - name: Install Rime plugins
+        shell: cmd
+        run: |
+          set RIME_PLUGINS=%UPSTREAM_PLUGINS%
+          .\action-install-plugins-windows.bat
+
+      - name: Fetch pk_grammar's sources (Project Key, McBopomofo)
+        shell: pwsh
+        run: ./plugins/pkgrammar/fetch-sources.ps1
+
+      - name: Build and test
+        shell: cmd
+        run: |
+          rem librime builds the plugins RIME_PLUGINS names (its last path part, librime- dropped)
+          set RIME_PLUGINS=%UPSTREAM_PLUGINS% local/pkgrammar
+          echo pkgrammar >> version-info.txt
+          type plugins\pkgrammar\sources.txt >> version-info.txt
+          .\build.bat test
+
+      - name: Create distributable
+        run: |
+          7z a rime-${{ env.git_ref_name }}-Windows-msvc-x64.7z dist version-info.txt
+          Copy-Item dist\lib\rime.dll rime.dll
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: rime-pk-Windows-msvc-x64
+          path: |
+            rime-${{ env.git_ref_name }}-Windows-msvc-x64.7z
+            rime.dll
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" rime.dll "rime-${{ env.git_ref_name }}-Windows-msvc-x64.7z" `
+            --title "librime ${{ github.ref_name }}" `
+            --notes "librime 1.18.0 with patches/librime-grammar-batch.patch (ported) and pk_grammar, plus librime-lua, librime-octagram and librime-predict, as Weasel's rime.dll is built. For rime-pk-rerank's beam-search mode on Weasel: https://tangled.org/simplykyle.tngl.sh/rime-gpt2-grammar"
