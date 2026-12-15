@@ -1,8 +1,8 @@
-# rime.dll for Weasel with pk_grammar (plugins/pkgrammar: Project Key's sentence model as Rime's grammar, for
-# rime-pk-rerank's beam-search mode, https://tangled.org/simplykyle.tngl.sh/rime-gpt2-grammar) beside the plugins
-# librime's own releases carry (lua, octagram, predict). MSVC x64, as Weasel's. A tag *-pk* publishes a release; every
-# push to pk replaces the pre-release `latest`, its tag moved to that commit (as Weasel's own nightly).
-name: rime.dll with pk_grammar
+# rime.dll for Weasel with librime-grammar (plugins/grammar: ChiaKey ck_grammar and BopoMola sj_grammar word-bigram
+# plugins from https://tangled.org/simplykyle.tngl.sh/rime-gpt2-grammar) beside librime-lua and librime-predict,
+# built on unpatched upstream librime 1.18.0 (MSVC x64, as Weasel's). A tag *-pk* publishes a release; every push to
+# pk replaces the pre-release `latest`, its tag moved to that commit (as Weasel's own nightly).
+name: rime.dll with librime-grammar
 on:
   push:
     branches: [pk]
@@ -17,7 +17,7 @@ jobs:
     runs-on: windows-latest
     env:
       BOOST_ROOT: ${{ github.workspace }}\deps\boost
-      UPSTREAM_PLUGINS: hchunhui/librime-lua lotem/librime-octagram rime/librime-predict
+      UPSTREAM_PLUGINS: hchunhui/librime-lua rime/librime-predict
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -72,17 +72,12 @@ jobs:
           set RIME_PLUGINS=%UPSTREAM_PLUGINS%
           .\action-install-plugins-windows.bat
 
-      - name: Fetch pk_grammar's sources (Project Key, McBopomofo)
-        shell: pwsh
-        run: ./plugins/pkgrammar/fetch-sources.ps1
-
       - name: Build and test
         shell: cmd
         run: |
           rem librime builds the plugins RIME_PLUGINS names (its last path part, librime- dropped)
-          set RIME_PLUGINS=%UPSTREAM_PLUGINS% local/pkgrammar
-          echo pkgrammar >> version-info.txt
-          type plugins\pkgrammar\sources.txt >> version-info.txt
+          set RIME_PLUGINS=%UPSTREAM_PLUGINS% local/grammar
+          echo librime-grammar >> version-info.txt
           .\build.bat test
 
       - name: Create distributable
@@ -93,7 +88,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: rime-pk-Windows-msvc-x64
+          name: rime-grammar-Windows-msvc-x64
           path: |
             rime-${{ env.git_ref_name }}-Windows-msvc-x64.7z
             rime.dll
@@ -109,7 +104,7 @@ jobs:
           gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/latest" 2>$null
           gh release create latest rime.dll "rime-${{ env.git_ref_name }}-Windows-msvc-x64.7z" `
             --target "${{ github.sha }}" --prerelease --title "latest (pk, ${{ env.git_ref_name }})" `
-            --notes "The pk branch's last build: librime 1.18.0 with patches/librime-grammar-batch.patch (ported) and pk_grammar, plus librime-lua, librime-octagram and librime-predict. Replaced on every push to pk. For rime-pk-rerank's beam-search mode on Weasel: https://tangled.org/simplykyle.tngl.sh/rime-gpt2-grammar"
+            --notes "The pk branch's last build: unpatched librime 1.18.0 with librime-grammar (ck_grammar + sj_grammar), librime-lua and librime-predict. Replaced on every push to pk. For rime-pk-rerank on Weasel: https://tangled.org/simplykyle.tngl.sh/rime-gpt2-grammar"
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -118,4 +113,4 @@ jobs:
         run: |
           gh release create "${{ github.ref_name }}" rime.dll "rime-${{ env.git_ref_name }}-Windows-msvc-x64.7z" `
             --title "librime ${{ github.ref_name }}" `
-            --notes "librime 1.18.0 with patches/librime-grammar-batch.patch (ported) and pk_grammar, plus librime-lua, librime-octagram and librime-predict, as Weasel's rime.dll is built. For rime-pk-rerank's beam-search mode on Weasel: https://tangled.org/simplykyle.tngl.sh/rime-gpt2-grammar"
+            --notes "Unpatched librime 1.18.0 with librime-grammar (ck_grammar + sj_grammar), librime-lua and librime-predict, as Weasel's rime.dll is built. For rime-pk-rerank on Weasel: https://tangled.org/simplykyle.tngl.sh/rime-gpt2-grammar"

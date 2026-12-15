@@ -1,6 +1,5 @@
 // sj_grammar: 善解 (BopoMola)'s word bigram (bigram.sjlm, its "通語" SJ-LM-7-9.7M, CC BY-SA 4.0) as a Rime grammar
-// component: `pk_grammar/inner: sj_grammar` (the default; rescore hands its sentence search to the inner grammar, and
-// async beam-search uses it for its fast pass), or `grammar/component: sj_grammar`.
+// component (`grammar/component: sj_grammar`).
 //
 // Rime adds a grammar's score to each word's own dictionary weight (a log frequency), so the score is how much
 // likelier the word is after the word before than alone:
@@ -248,7 +247,7 @@ class SjGrammarComponent : public Grammar::Component {
       config->GetDouble("sj_grammar/word_penalty", &word_penalty);
     }
     auto make_inner = [&]() -> Grammar* {
-      if (inner_name.empty() || inner_name == "sj_grammar") return nullptr;
+      if (inner_name.empty() || inner_name == "sj_grammar" || inner_name == "grammar") return nullptr;
       auto* component = Grammar::Require(inner_name);
       return component ? component->Create(config) : nullptr;
     };

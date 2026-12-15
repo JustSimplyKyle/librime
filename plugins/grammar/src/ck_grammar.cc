@@ -297,7 +297,7 @@ class CkGrammarComponent : public Grammar::Component {
       config->GetBool("ck_grammar/pmi", &pmi);
     }
     auto make_inner = [&]() -> Grammar* {
-      if (inner_name.empty() || inner_name == "ck_grammar") return nullptr;
+      if (inner_name.empty() || inner_name == "ck_grammar" || inner_name == "grammar") return nullptr;
       auto* component = Grammar::Require(inner_name);
       return component ? component->Create(config) : nullptr;
     };

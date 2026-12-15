@@ -58,16 +58,6 @@ struct Line {
                : predecessor->last_word() + last_word();
   }
 
-  // every word of the line, in order
-  string text() const {
-    string text;
-    for (const auto* c : components()) {
-      if (c->entry)
-        text += c->entry->text;
-    }
-    return text;
-  }
-
   vector<size_t> word_lengths() const {
     vector<size_t> lengths;
     size_t last_end_pos = 0;
@@ -81,20 +71,8 @@ struct Line {
 
 const Line Line::kEmpty{nullptr, nullptr, 0, 0.0, 0};
 
-// `grammar/component` names the component, "grammar" (octagram) by default,
-// and also when the one named is not there.
 inline static Grammar* create_grammar(Config* config) {
-  string component = "grammar";
-  if (config) {
-    config->GetString("grammar/component", &component);
-  }
-  auto* grammar = Grammar::Require(component);
-  if (!grammar && component != "grammar") {
-    LOG(WARNING) << "no grammar component " << component
-                 << ", using grammar";
-    grammar = Grammar::Require("grammar");
-  }
-  if (grammar) {
+  if (auto* grammar = Grammar::Require("grammar")) {
     return grammar->Create(config);
   }
   return nullptr;
@@ -152,52 +130,6 @@ static vector<const Line*> find_top_candidates(const LineCandidates& candidates,
 }
 
 using UpdateLineCandidate = function<void(const Line& candidate)>;
-
-// The words that extend the lines of one position, scored by the grammar in
-// one batch before any line is extended.
-class GrammarBatch {
- public:
-  GrammarBatch(Grammar* grammar, const string& preceding_text)
-      : grammar_(grammar), preceding_text_(preceding_text) {}
-
-  // Call for each source line first, in the order Add refers to them.
-  void AddLine(const Line& line) {
-    if (!grammar_)
-      return;
-    contexts_.push_back(line.empty() ? preceding_text_ : line.context());
-    texts_.push_back(line.text());
-  }
-
-  // line_index: the line's place among the AddLine calls.
-  void Add(size_t line_index, const string& word, bool is_rear) {
-    if (!grammar_)
-      return;
-    requests_.push_back({&contexts_[line_index], &preceding_text_,
-                         &texts_[line_index], &word, is_rear, 0.0});
-  }
-
-  void Run() {
-    if (grammar_ && !requests_.empty())
-      grammar_->QueryBatch(requests_);
-    next_ = 0;
-  }
-
-  // The weight of the next request, in the order of Add, as
-  // Grammar::Evaluate gives it.
-  double Next(double entry_weight) {
-    return entry_weight +
-           (grammar_ ? requests_[next_++].score : Grammar::kPenalty);
-  }
-
- private:
-  Grammar* grammar_;
-  const string& preceding_text_;
-  // filled before any request points into them
-  vector<string> contexts_;
-  vector<string> texts_;
-  vector<Grammar::Request> requests_;
-  size_t next_ = 0;
-};
 
 struct BeamSearch {
   using State = LineCandidates;
@@ -265,38 +197,23 @@ an<Sentence> Poet::MakeSentenceWithStrategy(const WordGraph& graph,
       continue;
     DLOG(INFO) << "start pos: " << start_pos;
     const auto& source_state = states[start_pos];
-    vector<const Line*> candidates;
-    Strategy::ForEachCandidate(source_state, compare_,
-                               [&candidates](const Line& candidate) {
-                                 candidates.push_back(&candidate);
-                               });
-    GrammarBatch batch(grammar_.get(), preceding_text);
-    for (size_t i = 0; i < candidates.size(); ++i) {
-      batch.AddLine(*candidates[i]);
-    }
-    for (size_t i = 0; i < candidates.size(); ++i) {
-      for (const auto& ev : sv.second) {
-        size_t end_pos = ev.first;
-        if (start_pos == 0 && end_pos == total_length)
-          continue;
-        for (const auto& entry : ev.second) {
-          batch.Add(i, entry->text, end_pos == total_length);
-        }
-      }
-    }
-    batch.Run();
-    for (const Line* candidate_line : candidates) {
-      const Line& candidate = *candidate_line;
+    const auto update = [this, &states, &sv, start_pos, total_length,
+                         &preceding_text](const Line& candidate) {
+      const string& context =
+          candidate.empty() ? preceding_text : candidate.context();
       for (const auto& ev : sv.second) {
         size_t end_pos = ev.first;
         if (start_pos == 0 && end_pos == total_length)
           continue;  // exclude single word from the result
         DLOG(INFO) << "end pos: " << end_pos;
+        bool is_rear = end_pos == total_length;
         auto& target_state = states[end_pos];
         // extend candidates with dict entries on a valid edge.
         const DictEntryList& entries = ev.second;
         for (const auto& entry : entries) {
-          double weight = candidate.weight + batch.Next(entry->weight);
+          double weight = candidate.weight +
+                          Grammar::Evaluate(context, entry->text, entry->weight,
+                                            is_rear, grammar_.get());
           Line new_line{&candidate, entry.get(), end_pos, weight, 0};
           Line& best = Strategy::BestLineToUpdate(target_state, new_line);
           if (best.empty() || compare_(best, new_line)) {
@@ -307,7 +224,8 @@ an<Sentence> Poet::MakeSentenceWithStrategy(const WordGraph& graph,
           }
         }
       }
-    }
+    };
+    Strategy::ForEachCandidate(source_state, compare_, update);
   }
   auto found = states.find(total_length);
   if (found == states.end() || found->second.empty())
@@ -350,31 +268,21 @@ deque<an<Sentence>> Poet::MakeSentences(const WordGraph& graph,
       continue;
 
     const auto& source_state = states[start_pos];
-    GrammarBatch batch(grammar_.get(), preceding_text);
-    for (const auto& source_line : source_state) {
-      batch.AddLine(source_line);
-    }
-    for (const auto& ev : sv.second) {
-      size_t end_pos = ev.first;
-      if (start_pos == 0 && end_pos == total_length)
-        continue;
-      for (size_t i = 0; i < source_state.size(); ++i) {
-        for (const auto& entry : ev.second) {
-          batch.Add(i, entry->text, end_pos == total_length);
-        }
-      }
-    }
-    batch.Run();
     for (const auto& ev : sv.second) {
       size_t end_pos = ev.first;
       if (start_pos == 0 && end_pos == total_length)
         continue;
       const DictEntryList& entries = ev.second;
+      bool is_rear = end_pos == total_length;
       auto& target_state = states[end_pos];
 
       for (const auto& source_line : source_state) {
+        const string& context =
+            source_line.empty() ? preceding_text : source_line.context();
         for (const auto& entry : entries) {
-          double weight = source_line.weight + batch.Next(entry->weight);
+          double weight = source_line.weight +
+                          Grammar::Evaluate(context, entry->text, entry->weight,
+                                            is_rear, grammar_.get());
           // A full beam keeps earlier ties. A line below this cutoff also
           // cannot improve any duplicate already in the beam.
           if (!target_state.empty() && target_state.size() == beam_width &&

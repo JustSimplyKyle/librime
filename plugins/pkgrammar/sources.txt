@@ -1,3 +1,0 @@
-# name owner/repo revision: what fetch-sources.ps1 clones (from rime-gpt2-grammar's flake.lock)
-project-key KoukeNeko/Project-Key d1848d25c1cf5b56e16b02c1500165c3494c3c75
-mcbopomofo openvanilla/McBopomofo d2ab27f4cb637307ec19cb0ac0ec04c8869f5439

@@ -9,7 +9,7 @@ bin/*
 share/*
 deps/*/*
 plugins/*/
-!plugins/pkgrammar/
+!plugins/grammar/
 env.bat
 node_modules/
 *~
